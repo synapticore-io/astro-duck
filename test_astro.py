@@ -31,7 +31,7 @@ def run_query(query):
     """Run a DuckDB query and return the output"""
     duckdb = find_duckdb()
     result = subprocess.run(
-        [str(duckdb), "-c", query],
+        [str(duckdb), "-no-agent", "-c", query],
         capture_output=True,
         text=True,
         encoding='utf-8',

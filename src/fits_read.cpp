@@ -22,7 +22,7 @@ static int ResolveHduIndex(fitsfile *fptr, Value &hdu_val) {
 	auto name = hdu_val.GetValue<string>();
 	int hdunum, fits_status = 0;
 	if (fits_movnam_hdu(fptr, ANY_HDU, const_cast<char *>(name.c_str()), 0, &fits_status)) {
-		throw InternalException("HDU '%s' not found.", name);
+		throw InvalidInputException("HDU '%s' not found.", name);
 	}
 	fits_get_hdu_num(fptr, &hdunum);
 	return hdunum - 1;
@@ -39,7 +39,7 @@ static char TformCode(const char *tform) {
 // ============================================================================
 
 static unique_ptr<FunctionData> FitsHdusBind(ClientContext &, TableFunctionBindInput &input,
-                                              vector<LogicalType> &return_types, vector<string> &names) {
+                                              vector<LogicalType> &return_types, vector<Identifier> &names) {
 	auto path = input.inputs[0].GetValue<string>();
 	auto result = make_uniq<FitsHdusData>();
 	result->path = path;
@@ -51,7 +51,7 @@ static unique_ptr<FunctionData> FitsHdusBind(ClientContext &, TableFunctionBindI
 static void FitsHdusFunction(ClientContext &, TableFunctionInput &input, DataChunk &output) {
 	auto &data = const_cast<FitsHdusData &>(input.bind_data->Cast<FitsHdusData>());
 	if (data.done) {
-		output.SetCardinality(0);
+		output.SetChildCardinality(0);
 		return;
 	}
 	data.done = true;
@@ -60,7 +60,7 @@ static void FitsHdusFunction(ClientContext &, TableFunctionInput &input, DataChu
 	fitsfile *fptr = nullptr;
 
 	if (fits_open_file(&fptr, data.path.c_str(), READONLY, &fits_status)) {
-		throw InternalException("FITS file not found: %s", data.path);
+		throw IOException("FITS file not found: %s", data.path);
 	}
 
 	int total = CountHdus(fptr);
@@ -92,7 +92,7 @@ static void FitsHdusFunction(ClientContext &, TableFunctionInput &input, DataChu
 		out_idx++;
 	}
 
-	output.SetCardinality(out_idx);
+	output.SetChildCardinality(out_idx);
 	fits_close_file(fptr, &fits_status);
 }
 
@@ -101,7 +101,7 @@ static void FitsHdusFunction(ClientContext &, TableFunctionInput &input, DataChu
 // ============================================================================
 
 static unique_ptr<FunctionData> FitsHeaderBind(ClientContext &, TableFunctionBindInput &input,
-                                                vector<LogicalType> &return_types, vector<string> &names) {
+                                                vector<LogicalType> &return_types, vector<Identifier> &names) {
 	auto path = input.inputs[0].GetValue<string>();
 	auto it = input.named_parameters.find("hdu");
 	int hdu_index = (it != input.named_parameters.end() && !it->second.IsNull())
@@ -118,7 +118,7 @@ static unique_ptr<FunctionData> FitsHeaderBind(ClientContext &, TableFunctionBin
 static void FitsHeaderFunction(ClientContext &, TableFunctionInput &input, DataChunk &output) {
 	auto &data = const_cast<FitsHeaderData &>(input.bind_data->Cast<FitsHeaderData>());
 	if (data.done) {
-		output.SetCardinality(0);
+		output.SetChildCardinality(0);
 		return;
 	}
 	data.done = true;
@@ -126,13 +126,13 @@ static void FitsHeaderFunction(ClientContext &, TableFunctionInput &input, DataC
 	fitsfile *fptr = nullptr;
 
 	if (fits_open_file(&fptr, data.path.c_str(), READONLY, &fits_status)) {
-		throw InternalException("FITS file not found: %s", data.path);
+		throw IOException("FITS file not found: %s", data.path);
 	}
 
 	int max_hdu = CountHdus(fptr) - 1;
 	if (data.hdu_index < 0 || data.hdu_index > max_hdu) {
 		fits_close_file(fptr, &fits_status);
-		throw InternalException("HDU index %d out of range [0, %d]", data.hdu_index, max_hdu);
+		throw InvalidInputException("HDU index %d out of range [0, %d]", data.hdu_index, max_hdu);
 	}
 
 	if (data.hdu_index > 0) {
@@ -160,7 +160,7 @@ static void FitsHeaderFunction(ClientContext &, TableFunctionInput &input, DataC
 		out_idx++;
 	}
 
-	output.SetCardinality(out_idx);
+	output.SetChildCardinality(out_idx);
 	fits_close_file(fptr, &fits_status);
 }
 
@@ -179,7 +179,7 @@ static vector<Value> BufToList(T *buf, LONGLONG n) {
 }
 
 static unique_ptr<FunctionData> ReadFitsBind(ClientContext &, TableFunctionBindInput &input,
-                                             vector<LogicalType> &return_types, vector<string> &names) {
+                                             vector<LogicalType> &return_types, vector<Identifier> &names) {
 	auto path = input.inputs[0].GetValue<string>();
 	auto hdu_it = input.named_parameters.find("hdu");
 	Value hdu_val = (hdu_it != input.named_parameters.end()) ? hdu_it->second : Value();
@@ -198,7 +198,7 @@ static unique_ptr<FunctionData> ReadFitsBind(ClientContext &, TableFunctionBindI
 	int fits_status = 0;
 	fitsfile *fptr = nullptr;
 	if (fits_open_file(&fptr, path.c_str(), READONLY, &fits_status)) {
-		throw InternalException("FITS file not found: %s", path);
+		throw IOException("FITS file not found: %s", path);
 	}
 
 	int total_hdus = CountHdus(fptr);
@@ -211,7 +211,7 @@ static unique_ptr<FunctionData> ReadFitsBind(ClientContext &, TableFunctionBindI
 		int hdu_idx = ResolveHduIndex(fptr, hdu_val);
 		if (hdu_idx < 0 || hdu_idx >= total_hdus) {
 			fits_close_file(fptr, &fits_status);
-			throw InternalException("HDU index %d out of range [0, %d]", hdu_idx, total_hdus - 1);
+			throw InvalidInputException("HDU index %d out of range [0, %d]", hdu_idx, total_hdus - 1);
 		}
 
 		fits_movabs_hdu(fptr, hdu_idx + 1, nullptr, &fits_status);
@@ -220,7 +220,7 @@ static unique_ptr<FunctionData> ReadFitsBind(ClientContext &, TableFunctionBindI
 
 		if (hdutype == ASCII_TBL) {
 			fits_close_file(fptr, &fits_status);
-			throw InternalException("ASCII TABLE not yet supported (HDU %d)", hdu_idx);
+			throw InvalidInputException("ASCII TABLE not yet supported (HDU %d)", hdu_idx);
 		}
 
 		if (hdutype == BINARY_TBL) {
@@ -254,7 +254,7 @@ static unique_ptr<FunctionData> ReadFitsBind(ClientContext &, TableFunctionBindI
 				} else {
 					col_name = "COLUMN_" + to_string(colnum);
 				}
-				names.push_back(col_name);
+				names.emplace_back(col_name);
 
 				char code = TformCode(tform_val);
 				LogicalType lt;
@@ -313,7 +313,7 @@ static unique_ptr<FunctionData> ReadFitsBind(ClientContext &, TableFunctionBindI
 				if (kstatus != 0 || strcmp(keyname, "END") == 0 || keyname[0] == '\0') {
 					continue;
 				}
-				names.push_back("_hdr_" + string(keyname));
+				names.emplace_back("_hdr_" + string(keyname));
 				return_types.push_back(LogicalType::VARCHAR);
 			}
 			fits_close_file(fptr2, &fits_status2);
@@ -328,7 +328,7 @@ static void ReadFitsFunction(ClientContext &, TableFunctionInput &input, DataChu
 	auto &data = const_cast<FitsReadData &>(input.bind_data->Cast<FitsReadData>());
 
 	if (data.num_rows == 0 || data.offset >= data.num_rows) {
-		output.SetCardinality(0);
+		output.SetChildCardinality(0);
 		return;
 	}
 
@@ -336,7 +336,7 @@ static void ReadFitsFunction(ClientContext &, TableFunctionInput &input, DataChu
 	fitsfile *fptr = nullptr;
 
 	if (fits_open_file(&fptr, data.path.c_str(), READONLY, &fits_status)) {
-		throw InternalException("FITS file not found: %s", data.path);
+		throw IOException("FITS file not found: %s", data.path);
 	}
 
 	idx_t out_idx = 0;
@@ -501,7 +501,7 @@ static void ReadFitsFunction(ClientContext &, TableFunctionInput &input, DataChu
 	}
 
 	data.offset += out_idx;
-	output.SetCardinality(out_idx);
+	output.SetChildCardinality(out_idx);
 	fits_close_file(fptr, &fits_status);
 }
 
@@ -546,7 +546,7 @@ void RegisterFitsFunctions(ExtensionLoader &loader) {
 		FitsHeaderFunction,
 		FitsHeaderBind
 	);
-	fits_header.named_parameters["hdu"] = LogicalType::INTEGER;
+	fits_header.GetSignature().AddKeywordOnly("hdu", LogicalType::INTEGER, Value(LogicalType::INTEGER));
 	{
 		CreateTableFunctionInfo info(fits_header);
 		info.descriptions.push_back(MakeFitsDescription(
@@ -562,15 +562,15 @@ void RegisterFitsFunctions(ExtensionLoader &loader) {
 		ReadFitsFunction,
 		ReadFitsBind
 	);
-	read_fits.named_parameters["hdu"] = LogicalType::INTEGER;
-	read_fits.named_parameters["header"] = LogicalType::BOOLEAN;
-	read_fits.named_parameters["flatten"] = LogicalType::BOOLEAN;
+	read_fits.GetSignature().AddKeywordOnly("hdu", LogicalType::INTEGER, Value(LogicalType::INTEGER));
+	read_fits.GetSignature().AddKeywordOnly("header", LogicalType::BOOLEAN, Value(LogicalType::BOOLEAN));
+	read_fits.GetSignature().AddKeywordOnly("flatten", LogicalType::BOOLEAN, Value(LogicalType::BOOLEAN));
 #ifndef __EMSCRIPTEN__
 	{
 		CreateTableFunctionInfo info(read_fits);
 		info.descriptions.push_back(MakeFitsDescription(
 			{"path"}, {LogicalType::VARCHAR},
-			"Read pixel data from a FITS image or table HDU. Named parameters: hdu (INTEGER, default primary), header (BOOLEAN, include header columns), flatten (BOOLEAN, flatten multi-dim arrays into one row per pixel).",
+			"Read pixel data from a FITS image or table HDU. Named parameters: hdu (INTEGER, required to read data), header (BOOLEAN, include header columns), flatten (BOOLEAN, flatten multi-dim arrays into one row per pixel).",
 			"SELECT * FROM read_fits('image.fits', hdu=1, flatten=true);"));
 		loader.RegisterFunction(std::move(info));
 	}
