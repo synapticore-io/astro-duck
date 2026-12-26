@@ -1,7 +1,5 @@
 # This file is included by DuckDB's build system. It specifies which extension to load
-set(EXTENSION_VERSION "v1.4.2")
-set(DUCKDB_VERSION "v1.5.2")
-set(GIT_COMMIT_HASH "v1.5.2")
+set(EXTENSION_VERSION "v2.0.0")
 # Astro Extension - Astronomical calculations and coordinate transformations
 duckdb_extension_load(astro
     SOURCE_DIR ${CMAKE_CURRENT_LIST_DIR}

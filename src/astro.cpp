@@ -9,6 +9,10 @@
 #include "duckdb/common/vector_operations/ternary_executor.hpp"
 #include "duckdb/common/types/data_chunk.hpp"
 #include "duckdb/common/types/vector.hpp"
+#include "duckdb/common/vector/constant_vector.hpp"
+#include "duckdb/common/vector/flat_vector.hpp"
+#include "duckdb/common/vector/string_vector.hpp"
+#include "duckdb/common/vector/struct_vector.hpp"
 #include "duckdb/main/extension/extension_loader.hpp"
 #include "duckdb/parser/parsed_data/create_scalar_function_info.hpp"
 #include "fits_types.hpp"
@@ -258,6 +262,9 @@ static OrbitalState ComputeOrbitalState(double a, double e, double i, double ome
 
 // Sector size helper
 static double GetSectorSize(int32_t level) {
+    if (level < 0 || level > 62) {
+        throw InvalidInputException("Sector level must be between 0 and 62, got %d", level);
+    }
     return SECTOR_BASE_SIZE_M / static_cast<double>(1LL << level);
 }
 
@@ -359,12 +366,12 @@ struct BodyProperties {
 
 static void WriteBodyToResult(Vector &result, idx_t row, const BodyProperties &props) {
     auto &children = StructVector::GetEntries(result);
-    FlatVector::GetData<double>(*children[0])[row] = props.mass_kg;
-    FlatVector::GetData<double>(*children[1])[row] = props.radius_m;
-    FlatVector::GetData<double>(*children[2])[row] = props.luminosity_w;
-    FlatVector::GetData<double>(*children[3])[row] = props.temperature_k;
-    FlatVector::GetData<double>(*children[4])[row] = props.density_kg_m3;
-    FlatVector::GetData<string_t>(*children[5])[row] = StringVector::AddString(*children[5], props.body_type);
+    FlatVector::GetDataMutable<double>(children[0])[row] = props.mass_kg;
+    FlatVector::GetDataMutable<double>(children[1])[row] = props.radius_m;
+    FlatVector::GetDataMutable<double>(children[2])[row] = props.luminosity_w;
+    FlatVector::GetDataMutable<double>(children[3])[row] = props.temperature_k;
+    FlatVector::GetDataMutable<double>(children[4])[row] = props.density_kg_m3;
+    FlatVector::GetDataMutable<string_t>(children[5])[row] = StringVector::AddString(children[5], props.body_type);
 }
 
 static double ComputeDensity(double mass_kg, double radius_m) {
@@ -374,7 +381,7 @@ static double ComputeDensity(double mass_kg, double radius_m) {
 
 static void AstroBodyMakeStarMainSequence(DataChunk &args, ExpressionState &state, Vector &result) {
     UnifiedVectorFormat input;
-    args.data[0].ToUnifiedFormat(args.size(), input);
+    args.data[0].ToUnifiedFormat(input);
     auto mass_ptr = UnifiedVectorFormat::GetData<double>(input);
 
     for (idx_t i = 0; i < args.size(); i++) {
@@ -394,7 +401,7 @@ static void AstroBodyMakeStarMainSequence(DataChunk &args, ExpressionState &stat
 
 static void AstroBodyMakePlanetRocky(DataChunk &args, ExpressionState &state, Vector &result) {
     UnifiedVectorFormat input;
-    args.data[0].ToUnifiedFormat(args.size(), input);
+    args.data[0].ToUnifiedFormat(input);
     auto mass_ptr = UnifiedVectorFormat::GetData<double>(input);
 
     for (idx_t i = 0; i < args.size(); i++) {
@@ -411,7 +418,7 @@ static void AstroBodyMakePlanetRocky(DataChunk &args, ExpressionState &state, Ve
 
 static void AstroBodyMakePlanetGasGiant(DataChunk &args, ExpressionState &state, Vector &result) {
     UnifiedVectorFormat input;
-    args.data[0].ToUnifiedFormat(args.size(), input);
+    args.data[0].ToUnifiedFormat(input);
     auto mass_ptr = UnifiedVectorFormat::GetData<double>(input);
 
     for (idx_t i = 0; i < args.size(); i++) {
@@ -428,7 +435,7 @@ static void AstroBodyMakePlanetGasGiant(DataChunk &args, ExpressionState &state,
 
 static void AstroBodyMakePlanetIceGiant(DataChunk &args, ExpressionState &state, Vector &result) {
     UnifiedVectorFormat input;
-    args.data[0].ToUnifiedFormat(args.size(), input);
+    args.data[0].ToUnifiedFormat(input);
     auto mass_ptr = UnifiedVectorFormat::GetData<double>(input);
 
     // Neptune mass/radius for scaling
@@ -449,7 +456,7 @@ static void AstroBodyMakePlanetIceGiant(DataChunk &args, ExpressionState &state,
 
 static void AstroBodyMakeStarWhiteDwarf(DataChunk &args, ExpressionState &state, Vector &result) {
     UnifiedVectorFormat input;
-    args.data[0].ToUnifiedFormat(args.size(), input);
+    args.data[0].ToUnifiedFormat(input);
     auto mass_ptr = UnifiedVectorFormat::GetData<double>(input);
 
     for (idx_t i = 0; i < args.size(); i++) {
@@ -471,7 +478,7 @@ static void AstroBodyMakeStarWhiteDwarf(DataChunk &args, ExpressionState &state,
 
 static void AstroBodyMakeStarNeutron(DataChunk &args, ExpressionState &state, Vector &result) {
     UnifiedVectorFormat input;
-    args.data[0].ToUnifiedFormat(args.size(), input);
+    args.data[0].ToUnifiedFormat(input);
     auto mass_ptr = UnifiedVectorFormat::GetData<double>(input);
 
     for (idx_t i = 0; i < args.size(); i++) {
@@ -491,7 +498,7 @@ static void AstroBodyMakeStarNeutron(DataChunk &args, ExpressionState &state, Ve
 
 static void AstroBodyMakeBrownDwarf(DataChunk &args, ExpressionState &state, Vector &result) {
     UnifiedVectorFormat input;
-    args.data[0].ToUnifiedFormat(args.size(), input);
+    args.data[0].ToUnifiedFormat(input);
     auto mass_ptr = UnifiedVectorFormat::GetData<double>(input);
 
     for (idx_t i = 0; i < args.size(); i++) {
@@ -512,7 +519,7 @@ static void AstroBodyMakeBrownDwarf(DataChunk &args, ExpressionState &state, Vec
 
 static void AstroBodyMakeBlackHole(DataChunk &args, ExpressionState &state, Vector &result) {
     UnifiedVectorFormat input;
-    args.data[0].ToUnifiedFormat(args.size(), input);
+    args.data[0].ToUnifiedFormat(input);
     auto mass_ptr = UnifiedVectorFormat::GetData<double>(input);
 
     for (idx_t i = 0; i < args.size(); i++) {
@@ -531,8 +538,8 @@ static void AstroBodyMakeBlackHole(DataChunk &args, ExpressionState &state, Vect
 // Asteroid: inputs are radius_km and density_kg_m3
 static void AstroBodyMakeAsteroid(DataChunk &args, ExpressionState &state, Vector &result) {
     UnifiedVectorFormat r_fmt, d_fmt;
-    args.data[0].ToUnifiedFormat(args.size(), r_fmt);
-    args.data[1].ToUnifiedFormat(args.size(), d_fmt);
+    args.data[0].ToUnifiedFormat(r_fmt);
+    args.data[1].ToUnifiedFormat(d_fmt);
     auto r_ptr = UnifiedVectorFormat::GetData<double>(r_fmt);
     auto d_ptr = UnifiedVectorFormat::GetData<double>(d_fmt);
 
@@ -556,9 +563,9 @@ static void AstroOrbitMake(DataChunk &args, ExpressionState &state, Vector &resu
     // Copy numeric columns
     for (idx_t col = 0; col < 8; col++) {
         UnifiedVectorFormat fmt;
-        args.data[col].ToUnifiedFormat(args.size(), fmt);
+        args.data[col].ToUnifiedFormat(fmt);
         auto ptr = UnifiedVectorFormat::GetData<double>(fmt);
-        auto out = FlatVector::GetData<double>(*children[col]);
+        auto out = FlatVector::GetDataMutable<double>(children[col]);
         for (idx_t i = 0; i < args.size(); i++) {
             out[i] = ptr[fmt.sel->get_index(i)];
         }
@@ -566,11 +573,11 @@ static void AstroOrbitMake(DataChunk &args, ExpressionState &state, Vector &resu
 
     // Copy frame string
     UnifiedVectorFormat fmt;
-    args.data[8].ToUnifiedFormat(args.size(), fmt);
+    args.data[8].ToUnifiedFormat(fmt);
     auto ptr = UnifiedVectorFormat::GetData<string_t>(fmt);
     for (idx_t i = 0; i < args.size(); i++) {
-        FlatVector::GetData<string_t>(*children[8])[i] =
-            StringVector::AddString(*children[8], ptr[fmt.sel->get_index(i)].GetString());
+        FlatVector::GetDataMutable<string_t>(children[8])[i] =
+            StringVector::AddString(children[8], ptr[fmt.sel->get_index(i)].GetString());
     }
 }
 
@@ -596,22 +603,22 @@ static void AstroOrbitPosition(DataChunk &args, ExpressionState &state, Vector &
     auto &orbit_children = StructVector::GetEntries(args.data[0]);
     auto &result_children = StructVector::GetEntries(result);
 
-    auto a = FlatVector::GetData<double>(*orbit_children[0]);
-    auto e = FlatVector::GetData<double>(*orbit_children[1]);
-    auto inc = FlatVector::GetData<double>(*orbit_children[2]);
-    auto omega = FlatVector::GetData<double>(*orbit_children[3]);
-    auto w = FlatVector::GetData<double>(*orbit_children[4]);
-    auto M0 = FlatVector::GetData<double>(*orbit_children[5]);
-    auto epoch = FlatVector::GetData<double>(*orbit_children[6]);
-    auto mass = FlatVector::GetData<double>(*orbit_children[7]);
-    auto frame = FlatVector::GetData<string_t>(*orbit_children[8]);
+    auto a = FlatVector::GetData<double>(orbit_children[0]);
+    auto e = FlatVector::GetData<double>(orbit_children[1]);
+    auto inc = FlatVector::GetData<double>(orbit_children[2]);
+    auto omega = FlatVector::GetData<double>(orbit_children[3]);
+    auto w = FlatVector::GetData<double>(orbit_children[4]);
+    auto M0 = FlatVector::GetData<double>(orbit_children[5]);
+    auto epoch = FlatVector::GetData<double>(orbit_children[6]);
+    auto mass = FlatVector::GetData<double>(orbit_children[7]);
+    auto frame = FlatVector::GetData<string_t>(orbit_children[8]);
 
-    auto x_out = FlatVector::GetData<double>(*result_children[0]);
-    auto y_out = FlatVector::GetData<double>(*result_children[1]);
-    auto z_out = FlatVector::GetData<double>(*result_children[2]);
+    auto x_out = FlatVector::GetDataMutable<double>(result_children[0]);
+    auto y_out = FlatVector::GetDataMutable<double>(result_children[1]);
+    auto z_out = FlatVector::GetDataMutable<double>(result_children[2]);
 
     UnifiedVectorFormat t_fmt;
-    args.data[1].ToUnifiedFormat(args.size(), t_fmt);
+    args.data[1].ToUnifiedFormat(t_fmt);
     auto t_ptr = UnifiedVectorFormat::GetData<double>(t_fmt);
 
     for (idx_t i = 0; i < args.size(); i++) {
@@ -620,8 +627,8 @@ static void AstroOrbitPosition(DataChunk &args, ExpressionState &state, Vector &
         x_out[i] = state.pos.x;
         y_out[i] = state.pos.y;
         z_out[i] = state.pos.z;
-        FlatVector::GetData<string_t>(*result_children[3])[i] =
-            StringVector::AddString(*result_children[3], frame[i].GetString());
+        FlatVector::GetDataMutable<string_t>(result_children[3])[i] =
+            StringVector::AddString(result_children[3], frame[i].GetString());
     }
 }
 
@@ -629,22 +636,22 @@ static void AstroOrbitVelocity(DataChunk &args, ExpressionState &state, Vector &
     auto &orbit_children = StructVector::GetEntries(args.data[0]);
     auto &result_children = StructVector::GetEntries(result);
 
-    auto a = FlatVector::GetData<double>(*orbit_children[0]);
-    auto e = FlatVector::GetData<double>(*orbit_children[1]);
-    auto inc = FlatVector::GetData<double>(*orbit_children[2]);
-    auto omega = FlatVector::GetData<double>(*orbit_children[3]);
-    auto w = FlatVector::GetData<double>(*orbit_children[4]);
-    auto M0 = FlatVector::GetData<double>(*orbit_children[5]);
-    auto epoch = FlatVector::GetData<double>(*orbit_children[6]);
-    auto mass = FlatVector::GetData<double>(*orbit_children[7]);
-    auto frame = FlatVector::GetData<string_t>(*orbit_children[8]);
+    auto a = FlatVector::GetData<double>(orbit_children[0]);
+    auto e = FlatVector::GetData<double>(orbit_children[1]);
+    auto inc = FlatVector::GetData<double>(orbit_children[2]);
+    auto omega = FlatVector::GetData<double>(orbit_children[3]);
+    auto w = FlatVector::GetData<double>(orbit_children[4]);
+    auto M0 = FlatVector::GetData<double>(orbit_children[5]);
+    auto epoch = FlatVector::GetData<double>(orbit_children[6]);
+    auto mass = FlatVector::GetData<double>(orbit_children[7]);
+    auto frame = FlatVector::GetData<string_t>(orbit_children[8]);
 
-    auto vx_out = FlatVector::GetData<double>(*result_children[0]);
-    auto vy_out = FlatVector::GetData<double>(*result_children[1]);
-    auto vz_out = FlatVector::GetData<double>(*result_children[2]);
+    auto vx_out = FlatVector::GetDataMutable<double>(result_children[0]);
+    auto vy_out = FlatVector::GetDataMutable<double>(result_children[1]);
+    auto vz_out = FlatVector::GetDataMutable<double>(result_children[2]);
 
     UnifiedVectorFormat t_fmt;
-    args.data[1].ToUnifiedFormat(args.size(), t_fmt);
+    args.data[1].ToUnifiedFormat(t_fmt);
     auto t_ptr = UnifiedVectorFormat::GetData<double>(t_fmt);
 
     for (idx_t i = 0; i < args.size(); i++) {
@@ -653,8 +660,8 @@ static void AstroOrbitVelocity(DataChunk &args, ExpressionState &state, Vector &
         vx_out[i] = state.vel.x;
         vy_out[i] = state.vel.y;
         vz_out[i] = state.vel.z;
-        FlatVector::GetData<string_t>(*result_children[3])[i] =
-            StringVector::AddString(*result_children[3], frame[i].GetString());
+        FlatVector::GetDataMutable<string_t>(result_children[3])[i] =
+            StringVector::AddString(result_children[3], frame[i].GetString());
     }
 }
 
@@ -666,21 +673,21 @@ static void AstroDynGravityAccel(DataChunk &args, ExpressionState &state, Vector
     auto &pos2_children = StructVector::GetEntries(args.data[3]);
     auto &result_children = StructVector::GetEntries(result);
 
-    auto x1 = FlatVector::GetData<double>(*pos1_children[0]);
-    auto y1 = FlatVector::GetData<double>(*pos1_children[1]);
-    auto z1 = FlatVector::GetData<double>(*pos1_children[2]);
-    auto frame1 = FlatVector::GetData<string_t>(*pos1_children[3]);
+    auto x1 = FlatVector::GetData<double>(pos1_children[0]);
+    auto y1 = FlatVector::GetData<double>(pos1_children[1]);
+    auto z1 = FlatVector::GetData<double>(pos1_children[2]);
+    auto frame1 = FlatVector::GetData<string_t>(pos1_children[3]);
 
-    auto x2 = FlatVector::GetData<double>(*pos2_children[0]);
-    auto y2 = FlatVector::GetData<double>(*pos2_children[1]);
-    auto z2 = FlatVector::GetData<double>(*pos2_children[2]);
+    auto x2 = FlatVector::GetData<double>(pos2_children[0]);
+    auto y2 = FlatVector::GetData<double>(pos2_children[1]);
+    auto z2 = FlatVector::GetData<double>(pos2_children[2]);
 
-    auto ax_out = FlatVector::GetData<double>(*result_children[0]);
-    auto ay_out = FlatVector::GetData<double>(*result_children[1]);
-    auto az_out = FlatVector::GetData<double>(*result_children[2]);
+    auto ax_out = FlatVector::GetDataMutable<double>(result_children[0]);
+    auto ay_out = FlatVector::GetDataMutable<double>(result_children[1]);
+    auto az_out = FlatVector::GetDataMutable<double>(result_children[2]);
 
     UnifiedVectorFormat m2_fmt;
-    args.data[2].ToUnifiedFormat(args.size(), m2_fmt);
+    args.data[2].ToUnifiedFormat(m2_fmt);
     auto m2_ptr = UnifiedVectorFormat::GetData<double>(m2_fmt);
 
     for (idx_t i = 0; i < args.size(); i++) {
@@ -696,8 +703,8 @@ static void AstroDynGravityAccel(DataChunk &args, ExpressionState &state, Vector
             ay_out[i] = factor * r.y;
             az_out[i] = factor * r.z;
         }
-        FlatVector::GetData<string_t>(*result_children[3])[i] =
-            StringVector::AddString(*result_children[3], frame1[i].GetString());
+        FlatVector::GetDataMutable<string_t>(result_children[3])[i] =
+            StringVector::AddString(result_children[3], frame1[i].GetString());
     }
 }
 
@@ -710,17 +717,17 @@ static void AstroFrameTransformPos(DataChunk &args, ExpressionState &state, Vect
     auto &pos_children = StructVector::GetEntries(args.data[0]);
     auto &result_children = StructVector::GetEntries(result);
 
-    auto x_in = FlatVector::GetData<double>(*pos_children[0]);
-    auto y_in = FlatVector::GetData<double>(*pos_children[1]);
-    auto z_in = FlatVector::GetData<double>(*pos_children[2]);
+    auto x_in = FlatVector::GetData<double>(pos_children[0]);
+    auto y_in = FlatVector::GetData<double>(pos_children[1]);
+    auto z_in = FlatVector::GetData<double>(pos_children[2]);
 
-    auto x_out = FlatVector::GetData<double>(*result_children[0]);
-    auto y_out = FlatVector::GetData<double>(*result_children[1]);
-    auto z_out = FlatVector::GetData<double>(*result_children[2]);
+    auto x_out = FlatVector::GetDataMutable<double>(result_children[0]);
+    auto y_out = FlatVector::GetDataMutable<double>(result_children[1]);
+    auto z_out = FlatVector::GetDataMutable<double>(result_children[2]);
 
     UnifiedVectorFormat from_fmt, to_fmt;
-    args.data[1].ToUnifiedFormat(args.size(), from_fmt);
-    args.data[2].ToUnifiedFormat(args.size(), to_fmt);
+    args.data[1].ToUnifiedFormat(from_fmt);
+    args.data[2].ToUnifiedFormat(to_fmt);
     auto from_ptr = UnifiedVectorFormat::GetData<string_t>(from_fmt);
     auto to_ptr = UnifiedVectorFormat::GetData<string_t>(to_fmt);
 
@@ -753,8 +760,8 @@ static void AstroFrameTransformPos(DataChunk &args, ExpressionState &state, Vect
         x_out[i] = result_pos.x;
         y_out[i] = result_pos.y;
         z_out[i] = result_pos.z;
-        FlatVector::GetData<string_t>(*result_children[3])[i] =
-            StringVector::AddString(*result_children[3], to_frame);
+        FlatVector::GetDataMutable<string_t>(result_children[3])[i] =
+            StringVector::AddString(result_children[3], to_frame);
     }
 }
 
@@ -762,17 +769,17 @@ static void AstroFrameTransformVel(DataChunk &args, ExpressionState &state, Vect
     auto &vel_children = StructVector::GetEntries(args.data[0]);
     auto &result_children = StructVector::GetEntries(result);
 
-    auto vx_in = FlatVector::GetData<double>(*vel_children[0]);
-    auto vy_in = FlatVector::GetData<double>(*vel_children[1]);
-    auto vz_in = FlatVector::GetData<double>(*vel_children[2]);
+    auto vx_in = FlatVector::GetData<double>(vel_children[0]);
+    auto vy_in = FlatVector::GetData<double>(vel_children[1]);
+    auto vz_in = FlatVector::GetData<double>(vel_children[2]);
 
-    auto vx_out = FlatVector::GetData<double>(*result_children[0]);
-    auto vy_out = FlatVector::GetData<double>(*result_children[1]);
-    auto vz_out = FlatVector::GetData<double>(*result_children[2]);
+    auto vx_out = FlatVector::GetDataMutable<double>(result_children[0]);
+    auto vy_out = FlatVector::GetDataMutable<double>(result_children[1]);
+    auto vz_out = FlatVector::GetDataMutable<double>(result_children[2]);
 
     UnifiedVectorFormat from_fmt, to_fmt;
-    args.data[1].ToUnifiedFormat(args.size(), from_fmt);
-    args.data[2].ToUnifiedFormat(args.size(), to_fmt);
+    args.data[1].ToUnifiedFormat(from_fmt);
+    args.data[2].ToUnifiedFormat(to_fmt);
     auto from_ptr = UnifiedVectorFormat::GetData<string_t>(from_fmt);
     auto to_ptr = UnifiedVectorFormat::GetData<string_t>(to_fmt);
 
@@ -804,8 +811,8 @@ static void AstroFrameTransformVel(DataChunk &args, ExpressionState &state, Vect
         vx_out[i] = result_vel.x;
         vy_out[i] = result_vel.y;
         vz_out[i] = result_vel.z;
-        FlatVector::GetData<string_t>(*result_children[3])[i] =
-            StringVector::AddString(*result_children[3], to_frame);
+        FlatVector::GetDataMutable<string_t>(result_children[3])[i] =
+            StringVector::AddString(result_children[3], to_frame);
     }
 }
 
@@ -815,16 +822,16 @@ static void AstroFrameTransformVel(DataChunk &args, ExpressionState &state, Vect
 static void AstroSectorId(DataChunk &args, ExpressionState &state, Vector &result) {
     auto &result_children = StructVector::GetEntries(result);
 
-    auto sx_out = FlatVector::GetData<int64_t>(*result_children[0]);
-    auto sy_out = FlatVector::GetData<int64_t>(*result_children[1]);
-    auto sz_out = FlatVector::GetData<int64_t>(*result_children[2]);
-    auto level_out = FlatVector::GetData<int32_t>(*result_children[3]);
+    auto sx_out = FlatVector::GetDataMutable<int64_t>(result_children[0]);
+    auto sy_out = FlatVector::GetDataMutable<int64_t>(result_children[1]);
+    auto sz_out = FlatVector::GetDataMutable<int64_t>(result_children[2]);
+    auto level_out = FlatVector::GetDataMutable<int32_t>(result_children[3]);
 
     UnifiedVectorFormat x_fmt, y_fmt, z_fmt, level_fmt;
-    args.data[0].ToUnifiedFormat(args.size(), x_fmt);
-    args.data[1].ToUnifiedFormat(args.size(), y_fmt);
-    args.data[2].ToUnifiedFormat(args.size(), z_fmt);
-    args.data[3].ToUnifiedFormat(args.size(), level_fmt);
+    args.data[0].ToUnifiedFormat(x_fmt);
+    args.data[1].ToUnifiedFormat(y_fmt);
+    args.data[2].ToUnifiedFormat(z_fmt);
+    args.data[3].ToUnifiedFormat(level_fmt);
 
     auto x_ptr = UnifiedVectorFormat::GetData<double>(x_fmt);
     auto y_ptr = UnifiedVectorFormat::GetData<double>(y_fmt);
@@ -833,10 +840,6 @@ static void AstroSectorId(DataChunk &args, ExpressionState &state, Vector &resul
 
     for (idx_t i = 0; i < args.size(); i++) {
         int32_t level = level_ptr[level_fmt.sel->get_index(i)];
-        if (level < 0) {
-            throw InvalidInputException("Sector level must be >= 0, got %d", level);
-        }
-
         double size = GetSectorSize(level);
         sx_out[i] = static_cast<int64_t>(floor(x_ptr[x_fmt.sel->get_index(i)] / size));
         sy_out[i] = static_cast<int64_t>(floor(y_ptr[y_fmt.sel->get_index(i)] / size));
@@ -849,22 +852,22 @@ static void AstroSectorCenter(DataChunk &args, ExpressionState &state, Vector &r
     auto &sector_children = StructVector::GetEntries(args.data[0]);
     auto &result_children = StructVector::GetEntries(result);
 
-    auto sx = FlatVector::GetData<int64_t>(*sector_children[0]);
-    auto sy = FlatVector::GetData<int64_t>(*sector_children[1]);
-    auto sz = FlatVector::GetData<int64_t>(*sector_children[2]);
-    auto level = FlatVector::GetData<int32_t>(*sector_children[3]);
+    auto sx = FlatVector::GetData<int64_t>(sector_children[0]);
+    auto sy = FlatVector::GetData<int64_t>(sector_children[1]);
+    auto sz = FlatVector::GetData<int64_t>(sector_children[2]);
+    auto level = FlatVector::GetData<int32_t>(sector_children[3]);
 
-    auto x_out = FlatVector::GetData<double>(*result_children[0]);
-    auto y_out = FlatVector::GetData<double>(*result_children[1]);
-    auto z_out = FlatVector::GetData<double>(*result_children[2]);
+    auto x_out = FlatVector::GetDataMutable<double>(result_children[0]);
+    auto y_out = FlatVector::GetDataMutable<double>(result_children[1]);
+    auto z_out = FlatVector::GetDataMutable<double>(result_children[2]);
 
     for (idx_t i = 0; i < args.size(); i++) {
         double size = GetSectorSize(level[i]);
         x_out[i] = (sx[i] + 0.5) * size;
         y_out[i] = (sy[i] + 0.5) * size;
         z_out[i] = (sz[i] + 0.5) * size;
-        FlatVector::GetData<string_t>(*result_children[3])[i] =
-            StringVector::AddString(*result_children[3], "barycentric");
+        FlatVector::GetDataMutable<string_t>(result_children[3])[i] =
+            StringVector::AddString(result_children[3], "barycentric");
     }
 }
 
@@ -872,17 +875,17 @@ static void AstroSectorBounds(DataChunk &args, ExpressionState &state, Vector &r
     auto &sector_children = StructVector::GetEntries(args.data[0]);
     auto &result_children = StructVector::GetEntries(result);
 
-    auto sx = FlatVector::GetData<int64_t>(*sector_children[0]);
-    auto sy = FlatVector::GetData<int64_t>(*sector_children[1]);
-    auto sz = FlatVector::GetData<int64_t>(*sector_children[2]);
-    auto level = FlatVector::GetData<int32_t>(*sector_children[3]);
+    auto sx = FlatVector::GetData<int64_t>(sector_children[0]);
+    auto sy = FlatVector::GetData<int64_t>(sector_children[1]);
+    auto sz = FlatVector::GetData<int64_t>(sector_children[2]);
+    auto level = FlatVector::GetData<int32_t>(sector_children[3]);
 
-    auto min_x = FlatVector::GetData<double>(*result_children[0]);
-    auto max_x = FlatVector::GetData<double>(*result_children[1]);
-    auto min_y = FlatVector::GetData<double>(*result_children[2]);
-    auto max_y = FlatVector::GetData<double>(*result_children[3]);
-    auto min_z = FlatVector::GetData<double>(*result_children[4]);
-    auto max_z = FlatVector::GetData<double>(*result_children[5]);
+    auto min_x = FlatVector::GetDataMutable<double>(result_children[0]);
+    auto max_x = FlatVector::GetDataMutable<double>(result_children[1]);
+    auto min_y = FlatVector::GetDataMutable<double>(result_children[2]);
+    auto max_y = FlatVector::GetDataMutable<double>(result_children[3]);
+    auto min_z = FlatVector::GetDataMutable<double>(result_children[4]);
+    auto max_z = FlatVector::GetDataMutable<double>(result_children[5]);
 
     for (idx_t i = 0; i < args.size(); i++) {
         double size = GetSectorSize(level[i]);
@@ -899,15 +902,15 @@ static void AstroSectorParent(DataChunk &args, ExpressionState &state, Vector &r
     auto &sector_children = StructVector::GetEntries(args.data[0]);
     auto &result_children = StructVector::GetEntries(result);
 
-    auto sx = FlatVector::GetData<int64_t>(*sector_children[0]);
-    auto sy = FlatVector::GetData<int64_t>(*sector_children[1]);
-    auto sz = FlatVector::GetData<int64_t>(*sector_children[2]);
-    auto level = FlatVector::GetData<int32_t>(*sector_children[3]);
+    auto sx = FlatVector::GetData<int64_t>(sector_children[0]);
+    auto sy = FlatVector::GetData<int64_t>(sector_children[1]);
+    auto sz = FlatVector::GetData<int64_t>(sector_children[2]);
+    auto level = FlatVector::GetData<int32_t>(sector_children[3]);
 
-    auto sx_out = FlatVector::GetData<int64_t>(*result_children[0]);
-    auto sy_out = FlatVector::GetData<int64_t>(*result_children[1]);
-    auto sz_out = FlatVector::GetData<int64_t>(*result_children[2]);
-    auto level_out = FlatVector::GetData<int32_t>(*result_children[3]);
+    auto sx_out = FlatVector::GetDataMutable<int64_t>(result_children[0]);
+    auto sy_out = FlatVector::GetDataMutable<int64_t>(result_children[1]);
+    auto sz_out = FlatVector::GetDataMutable<int64_t>(result_children[2]);
+    auto level_out = FlatVector::GetDataMutable<int32_t>(result_children[3]);
 
     for (idx_t i = 0; i < args.size(); i++) {
         if (level[i] <= 0) {
@@ -931,14 +934,14 @@ static void AstroSectorParent(DataChunk &args, ExpressionState &state, Vector &r
 static void AstroRadecToXyz(DataChunk &args, ExpressionState &state, Vector &result) {
     auto &result_children = StructVector::GetEntries(result);
 
-    auto x_out = FlatVector::GetData<double>(*result_children[0]);
-    auto y_out = FlatVector::GetData<double>(*result_children[1]);
-    auto z_out = FlatVector::GetData<double>(*result_children[2]);
+    auto x_out = FlatVector::GetDataMutable<double>(result_children[0]);
+    auto y_out = FlatVector::GetDataMutable<double>(result_children[1]);
+    auto z_out = FlatVector::GetDataMutable<double>(result_children[2]);
 
     UnifiedVectorFormat ra_fmt, dec_fmt, dist_fmt;
-    args.data[0].ToUnifiedFormat(args.size(), ra_fmt);
-    args.data[1].ToUnifiedFormat(args.size(), dec_fmt);
-    args.data[2].ToUnifiedFormat(args.size(), dist_fmt);
+    args.data[0].ToUnifiedFormat(ra_fmt);
+    args.data[1].ToUnifiedFormat(dec_fmt);
+    args.data[2].ToUnifiedFormat(dist_fmt);
 
     auto ra_ptr = UnifiedVectorFormat::GetData<double>(ra_fmt);
     auto dec_ptr = UnifiedVectorFormat::GetData<double>(dec_fmt);
@@ -953,36 +956,29 @@ static void AstroRadecToXyz(DataChunk &args, ExpressionState &state, Vector &res
         x_out[i] = v.x;
         y_out[i] = v.y;
         z_out[i] = v.z;
-        FlatVector::GetData<string_t>(*result_children[3])[i] =
-            StringVector::AddString(*result_children[3], "icrs");
+        FlatVector::GetDataMutable<string_t>(result_children[3])[i] =
+            StringVector::AddString(result_children[3], "icrs");
     }
 }
 
 static void AstroAngularSeparation(DataChunk &args, ExpressionState &state, Vector &result) {
     UnifiedVectorFormat ra1_fmt, dec1_fmt, ra2_fmt, dec2_fmt;
-    args.data[0].ToUnifiedFormat(args.size(), ra1_fmt);
-    args.data[1].ToUnifiedFormat(args.size(), dec1_fmt);
-    args.data[2].ToUnifiedFormat(args.size(), ra2_fmt);
-    args.data[3].ToUnifiedFormat(args.size(), dec2_fmt);
+    args.data[0].ToUnifiedFormat(ra1_fmt);
+    args.data[1].ToUnifiedFormat(dec1_fmt);
+    args.data[2].ToUnifiedFormat(ra2_fmt);
+    args.data[3].ToUnifiedFormat(dec2_fmt);
 
     auto ra1 = UnifiedVectorFormat::GetData<double>(ra1_fmt);
     auto dec1 = UnifiedVectorFormat::GetData<double>(dec1_fmt);
     auto ra2 = UnifiedVectorFormat::GetData<double>(ra2_fmt);
     auto dec2 = UnifiedVectorFormat::GetData<double>(dec2_fmt);
-    auto out = FlatVector::GetData<double>(result);
-    auto &validity = FlatVector::Validity(result);
+    auto out = FlatVector::GetDataMutable<double>(result);
 
     for (idx_t i = 0; i < args.size(); i++) {
         auto i1 = ra1_fmt.sel->get_index(i);
         auto i2 = dec1_fmt.sel->get_index(i);
         auto i3 = ra2_fmt.sel->get_index(i);
         auto i4 = dec2_fmt.sel->get_index(i);
-
-        if (!ra1_fmt.validity.RowIsValid(i1) || !dec1_fmt.validity.RowIsValid(i2) ||
-            !ra2_fmt.validity.RowIsValid(i3) || !dec2_fmt.validity.RowIsValid(i4)) {
-            validity.SetInvalid(i);
-            continue;
-        }
 
         // Haversine formula
         double r1 = ra1[i1] * DEG_TO_RAD, d1 = dec1[i2] * DEG_TO_RAD;
@@ -1122,14 +1118,14 @@ static void AstroExtinctionAvDefault(DataChunk &args, ExpressionState &state, Ve
 // astro_extinction_alambda(wavelength_angstrom, av, rv=3.1) -> A(λ)
 static void AstroExtinctionAlambda(DataChunk &args, ExpressionState &state, Vector &result) {
     UnifiedVectorFormat wl_fmt, av_fmt, rv_fmt;
-    args.data[0].ToUnifiedFormat(args.size(), wl_fmt);
-    args.data[1].ToUnifiedFormat(args.size(), av_fmt);
-    args.data[2].ToUnifiedFormat(args.size(), rv_fmt);
+    args.data[0].ToUnifiedFormat(wl_fmt);
+    args.data[1].ToUnifiedFormat(av_fmt);
+    args.data[2].ToUnifiedFormat(rv_fmt);
 
     auto wl_ptr = UnifiedVectorFormat::GetData<double>(wl_fmt);
     auto av_ptr = UnifiedVectorFormat::GetData<double>(av_fmt);
     auto rv_ptr = UnifiedVectorFormat::GetData<double>(rv_fmt);
-    auto out = FlatVector::GetData<double>(result);
+    auto out = FlatVector::GetDataMutable<double>(result);
 
     for (idx_t i = 0; i < args.size(); i++) {
         double wavelength = wl_ptr[wl_fmt.sel->get_index(i)];
@@ -1157,14 +1153,14 @@ static void AstroExtinctionAlambdaDefault(DataChunk &args, ExpressionState &stat
 // astro_extinction_band(band, av, rv=3.1) -> A_band
 static void AstroExtinctionBand(DataChunk &args, ExpressionState &state, Vector &result) {
     UnifiedVectorFormat band_fmt, av_fmt, rv_fmt;
-    args.data[0].ToUnifiedFormat(args.size(), band_fmt);
-    args.data[1].ToUnifiedFormat(args.size(), av_fmt);
-    args.data[2].ToUnifiedFormat(args.size(), rv_fmt);
+    args.data[0].ToUnifiedFormat(band_fmt);
+    args.data[1].ToUnifiedFormat(av_fmt);
+    args.data[2].ToUnifiedFormat(rv_fmt);
 
     auto band_ptr = UnifiedVectorFormat::GetData<string_t>(band_fmt);
     auto av_ptr = UnifiedVectorFormat::GetData<double>(av_fmt);
     auto rv_ptr = UnifiedVectorFormat::GetData<double>(rv_fmt);
-    auto out = FlatVector::GetData<double>(result);
+    auto out = FlatVector::GetDataMutable<double>(result);
 
     for (idx_t i = 0; i < args.size(); i++) {
         string band = band_ptr[band_fmt.sel->get_index(i)].GetString();
@@ -1209,14 +1205,14 @@ static void AstroFluxDeredden(DataChunk &args, ExpressionState &state, Vector &r
 // astro_color_excess(mag1, mag2, intrinsic_color) -> E(B-V)
 static void AstroColorExcess(DataChunk &args, ExpressionState &state, Vector &result) {
     UnifiedVectorFormat m1_fmt, m2_fmt, c0_fmt;
-    args.data[0].ToUnifiedFormat(args.size(), m1_fmt);
-    args.data[1].ToUnifiedFormat(args.size(), m2_fmt);
-    args.data[2].ToUnifiedFormat(args.size(), c0_fmt);
+    args.data[0].ToUnifiedFormat(m1_fmt);
+    args.data[1].ToUnifiedFormat(m2_fmt);
+    args.data[2].ToUnifiedFormat(c0_fmt);
 
     auto m1_ptr = UnifiedVectorFormat::GetData<double>(m1_fmt);
     auto m2_ptr = UnifiedVectorFormat::GetData<double>(m2_fmt);
     auto c0_ptr = UnifiedVectorFormat::GetData<double>(c0_fmt);
-    auto out = FlatVector::GetData<double>(result);
+    auto out = FlatVector::GetDataMutable<double>(result);
 
     for (idx_t i = 0; i < args.size(); i++) {
         double mag1 = m1_ptr[m1_fmt.sel->get_index(i)];
@@ -1313,14 +1309,14 @@ static void AstroHourAngle(DataChunk &args, ExpressionState &state, Vector &resu
 // Azimuth convention: measured from North through East (0 = N, 90 = E, 180 = S, 270 = W).
 static void AstroAltAzFromRadec(DataChunk &args, ExpressionState &state, Vector &result) {
     auto &result_children = StructVector::GetEntries(result);
-    auto alt_out = FlatVector::GetData<double>(*result_children[0]);
-    auto az_out = FlatVector::GetData<double>(*result_children[1]);
+    auto alt_out = FlatVector::GetDataMutable<double>(result_children[0]);
+    auto az_out = FlatVector::GetDataMutable<double>(result_children[1]);
 
     UnifiedVectorFormat ra_fmt, dec_fmt, lmst_fmt, lat_fmt;
-    args.data[0].ToUnifiedFormat(args.size(), ra_fmt);
-    args.data[1].ToUnifiedFormat(args.size(), dec_fmt);
-    args.data[2].ToUnifiedFormat(args.size(), lmst_fmt);
-    args.data[3].ToUnifiedFormat(args.size(), lat_fmt);
+    args.data[0].ToUnifiedFormat(ra_fmt);
+    args.data[1].ToUnifiedFormat(dec_fmt);
+    args.data[2].ToUnifiedFormat(lmst_fmt);
+    args.data[3].ToUnifiedFormat(lat_fmt);
 
     auto ra_ptr = UnifiedVectorFormat::GetData<double>(ra_fmt);
     auto dec_ptr = UnifiedVectorFormat::GetData<double>(dec_fmt);
@@ -1390,7 +1386,7 @@ constexpr const char *FITS = "astro.fits";
 
 // One variant of a scalar function (one row in duckdb_functions()).
 struct AstroVariant {
-    vector<string> param_names;     // parallel to ScalarFunction::arguments
+    vector<string> param_names;     // parallel to the signature
     const char *description;
     const char *example;            // single SQL example, nullptr if none
     const char *category;
@@ -1400,7 +1396,9 @@ static FunctionDescription BuildFunctionDescription(const ScalarFunction &fn,
                                                     const AstroVariant &v) {
     FunctionDescription desc;
     desc.parameter_names = v.param_names;
-    desc.parameter_types = fn.arguments;
+    for (auto &param : fn.GetSignature().GetParameters()) {
+        desc.parameter_types.push_back(param.GetType());
+    }
     if (v.description) {
         desc.description = v.description;
     }
@@ -1413,14 +1411,76 @@ static FunctionDescription BuildFunctionDescription(const ScalarFunction &fn,
     return desc;
 }
 
+// DuckDB turns an exception from an infallible function into an internal error.
+static ScalarFunction Fallible(ScalarFunction fn) {
+    fn.SetFallible();
+    return fn;
+}
+
+// A row is NULL when an argument, or a field of a STRUCT argument, is NULL.
+static bool RowHasNull(Vector &vector, idx_t row) {
+    if (!FlatVector::Validity(vector).RowIsValid(row)) {
+        return true;
+    }
+    if (vector.GetType().id() == LogicalTypeId::STRUCT) {
+        for (auto &child : StructVector::GetEntries(vector)) {
+            if (RowHasNull(child, row)) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+// The implementations never see a NULL row: each NULL row is computed from a valid one and then set to NULL.
+static scalar_function_t PropagateNulls(scalar_function_t function) {
+    return [function](DataChunk &args, ExpressionState &state, Vector &result) {
+        const idx_t count = args.size();
+        args.Flatten();
+        vector<idx_t> null_rows;
+        optional_idx valid_row;
+        SelectionVector sel(count);
+        for (idx_t row = 0; row < count; row++) {
+            bool is_null = false;
+            for (auto &argument : args.data) {
+                is_null = is_null || RowHasNull(argument, row);
+            }
+            if (is_null) {
+                null_rows.push_back(row);
+            } else if (!valid_row.IsValid()) {
+                valid_row = row;
+            }
+            sel.set_index(row, row);
+        }
+        if (null_rows.empty()) {
+            function(args, state, result);
+            return;
+        }
+        if (!valid_row.IsValid()) {
+            ConstantVector::SetNull(result, count_t(count));
+            return;
+        }
+        for (auto row : null_rows) {
+            sel.set_index(row, valid_row.GetIndex());
+        }
+        args.Slice(sel, count);
+        args.Flatten();
+        function(args, state, result);
+        result.Flatten();
+        for (auto row : null_rows) {
+            FlatVector::SetNull(result, row, true);
+        }
+    };
+}
+
 // Register a single-overload scalar function with its description.
 static void RegisterAstroScalar(ExtensionLoader &loader, const string &name,
                                 ScalarFunction fn, AstroVariant variant) {
-    fn.name = name;
-    ScalarFunctionSet set(name);
-    set.AddFunction(std::move(fn));
-    CreateScalarFunctionInfo info(set);
-    info.descriptions.push_back(BuildFunctionDescription(set.functions[0], variant));
+    fn.SetName(Identifier(name));
+    fn.SetFunctionCallback(PropagateNulls(fn.GetFunctionCallback()));
+    auto description = BuildFunctionDescription(fn, variant);
+    CreateScalarFunctionInfo info(std::move(fn));
+    info.descriptions.push_back(std::move(description));
     loader.RegisterFunction(std::move(info));
 }
 
@@ -1429,15 +1489,16 @@ static void RegisterAstroScalarSet(ExtensionLoader &loader, const string &name,
                                    vector<ScalarFunction> overloads,
                                    vector<AstroVariant> variants) {
     D_ASSERT(overloads.size() == variants.size());
-    ScalarFunctionSet set(name);
-    for (auto &fn : overloads) {
-        fn.name = name;
-        set.AddFunction(std::move(fn));
+    ScalarFunctionSet set{Identifier(name)};
+    vector<FunctionDescription> descriptions;
+    for (idx_t i = 0; i < overloads.size(); i++) {
+        overloads[i].SetName(Identifier(name));
+        overloads[i].SetFunctionCallback(PropagateNulls(overloads[i].GetFunctionCallback()));
+        descriptions.push_back(BuildFunctionDescription(overloads[i], variants[i]));
+        set.AddFunction(std::move(overloads[i]));
     }
-    CreateScalarFunctionInfo info(set);
-    for (idx_t i = 0; i < set.functions.size(); i++) {
-        info.descriptions.push_back(BuildFunctionDescription(set.functions[i], variants[i]));
-    }
+    CreateScalarFunctionInfo info(std::move(set));
+    info.descriptions = std::move(descriptions);
     loader.RegisterFunction(std::move(info));
 }
 
@@ -1502,17 +1563,17 @@ static void LoadInternal(ExtensionLoader &loader) {
     // Unit conversions
     // ------------------------------------------------------------------
     RegisterAstroScalar(loader, "astro_unit_length_to_m",
-        ScalarFunction({LogicalType::DOUBLE, LogicalType::VARCHAR}, LogicalType::DOUBLE, AstroUnitLengthToM),
+        Fallible(ScalarFunction({LogicalType::DOUBLE, LogicalType::VARCHAR}, LogicalType::DOUBLE, AstroUnitLengthToM)),
         {{"value", "unit"},
          "Convert a length value from the named unit to meters. Accepted units (case-insensitive): m, km, AU, ly, pc.",
          "SELECT astro_unit_length_to_m(1.0, 'AU');", astro_cat::UNITS});
     RegisterAstroScalar(loader, "astro_unit_mass_to_kg",
-        ScalarFunction({LogicalType::DOUBLE, LogicalType::VARCHAR}, LogicalType::DOUBLE, AstroUnitMassToKg),
+        Fallible(ScalarFunction({LogicalType::DOUBLE, LogicalType::VARCHAR}, LogicalType::DOUBLE, AstroUnitMassToKg)),
         {{"value", "unit"},
          "Convert a mass value from the named unit to kilograms. Accepted units (case-insensitive): kg, M_sun, M_earth, M_jupiter.",
          "SELECT astro_unit_mass_to_kg(1.0, 'M_sun');", astro_cat::UNITS});
     RegisterAstroScalar(loader, "astro_unit_time_to_s",
-        ScalarFunction({LogicalType::DOUBLE, LogicalType::VARCHAR}, LogicalType::DOUBLE, AstroUnitTimeToS),
+        Fallible(ScalarFunction({LogicalType::DOUBLE, LogicalType::VARCHAR}, LogicalType::DOUBLE, AstroUnitTimeToS)),
         {{"value", "unit"},
          "Convert a time value from the named unit to seconds. Accepted units (case-insensitive): s, min, h, d, yr (Julian year), Myr, Gyr.",
          "SELECT astro_unit_time_to_s(1.0, 'yr');", astro_cat::UNITS});
@@ -1634,12 +1695,12 @@ static void LoadInternal(ExtensionLoader &loader) {
     // Frame transforms (currently icrs/barycentric <-> galactic)
     // ------------------------------------------------------------------
     RegisterAstroScalar(loader, "astro_frame_transform_pos",
-        ScalarFunction({pos_type, LogicalType::VARCHAR, LogicalType::VARCHAR}, pos_type, AstroFrameTransformPos),
+        Fallible(ScalarFunction({pos_type, LogicalType::VARCHAR, LogicalType::VARCHAR}, pos_type, AstroFrameTransformPos)),
         {{"pos", "from_frame", "to_frame"},
          "Transform a position STRUCT between reference frames. Supported (case-insensitive): icrs <-> galactic; 'barycentric' is treated as a synonym for 'icrs'.",
          "SELECT astro_frame_transform_pos(p, 'icrs', 'galactic') FROM stars;", astro_cat::FRAMES});
     RegisterAstroScalar(loader, "astro_frame_transform_vel",
-        ScalarFunction({vel_type, LogicalType::VARCHAR, LogicalType::VARCHAR}, vel_type, AstroFrameTransformVel),
+        Fallible(ScalarFunction({vel_type, LogicalType::VARCHAR, LogicalType::VARCHAR}, vel_type, AstroFrameTransformVel)),
         {{"vel", "from_frame", "to_frame"},
          "Transform a velocity STRUCT between reference frames. Same frame support as astro_frame_transform_pos.",
          "SELECT astro_frame_transform_vel(v, 'icrs', 'galactic') FROM stars;", astro_cat::FRAMES});
@@ -1648,18 +1709,18 @@ static void LoadInternal(ExtensionLoader &loader) {
     // Spatial sector index (octree-like grid, base size 1e12 m at level 0)
     // ------------------------------------------------------------------
     RegisterAstroScalar(loader, "astro_sector_id",
-        ScalarFunction({LogicalType::DOUBLE, LogicalType::DOUBLE, LogicalType::DOUBLE, LogicalType::INTEGER},
-                        sector_type, AstroSectorId),
+        Fallible(ScalarFunction({LogicalType::DOUBLE, LogicalType::DOUBLE, LogicalType::DOUBLE, LogicalType::INTEGER},
+                        sector_type, AstroSectorId)),
         {{"x_m", "y_m", "z_m", "level"},
-         "Sector index for a Cartesian point at the given level. Cell size = 1e12 m / 2^level; level must be >= 0.",
+         "Sector index for a Cartesian point at the given level. Cell size = 1e12 m / 2^level; level must be between 0 and 62.",
          "SELECT astro_sector_id(x, y, z, 5) FROM positions;", astro_cat::SECTORS});
     RegisterAstroScalar(loader, "astro_sector_center",
-        ScalarFunction({sector_type}, pos_type, AstroSectorCenter),
+        Fallible(ScalarFunction({sector_type}, pos_type, AstroSectorCenter)),
         {{"sector"},
          "Cartesian position (m) of the geometric center of a sector. Frame set to 'barycentric'.",
          "SELECT astro_sector_center(sector_id) FROM sectors;", astro_cat::SECTORS});
     RegisterAstroScalar(loader, "astro_sector_bounds",
-        ScalarFunction({sector_type}, bounds_type, AstroSectorBounds),
+        Fallible(ScalarFunction({sector_type}, bounds_type, AstroSectorBounds)),
         {{"sector"},
          "Axis-aligned bounding box (min/max x,y,z in m) for a sector cell.",
          "SELECT astro_sector_bounds(sector_id) FROM sectors;", astro_cat::SECTORS});
@@ -1756,8 +1817,8 @@ static void LoadInternal(ExtensionLoader &loader) {
 
     RegisterAstroScalarSet(loader, "astro_extinction_band",
         {
-            ScalarFunction({LogicalType::VARCHAR, LogicalType::DOUBLE}, LogicalType::DOUBLE, AstroExtinctionBandDefault),
-            ScalarFunction({LogicalType::VARCHAR, LogicalType::DOUBLE, LogicalType::DOUBLE}, LogicalType::DOUBLE, AstroExtinctionBand),
+            Fallible(ScalarFunction({LogicalType::VARCHAR, LogicalType::DOUBLE}, LogicalType::DOUBLE, AstroExtinctionBandDefault)),
+            Fallible(ScalarFunction({LogicalType::VARCHAR, LogicalType::DOUBLE, LogicalType::DOUBLE}, LogicalType::DOUBLE, AstroExtinctionBand)),
         },
         {
             {{"band", "av"},
@@ -1837,7 +1898,7 @@ std::string AstroExtension::Version() const {
 #ifdef EXT_VERSION_ASTRO
     return EXT_VERSION_ASTRO;
 #else
-    return "1.4.2";
+    return "2.0.0";
 #endif
 }
 

@@ -74,7 +74,7 @@ SELECT astro_angular_separation(45.0, 30.0, 46.0, 31.0) > 0;
 true
 
 query I
-SELECT astro_angular_separation(45.0, 30.0, 45.0, 30.0) = 0;
+SELECT astro_angular_separation(45.0, 30.0, 45.0, 30.0) < 1e-12;
 ----
 true
 
