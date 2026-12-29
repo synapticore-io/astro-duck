@@ -307,7 +307,7 @@ FROM k0v_candidates;
 luminosity and comoving distances, plus the distance modulus so you can
 convert apparent to absolute magnitudes.
 
-**Functions**: `astro_luminosity_distance`, `astro_comoving_distance`,
+**Functions**: `astro_flrw_luminosity_distance`, `astro_flrw_comoving_distance`,
 `astro_distance_modulus`
 
 ### Minimal example — a smooth z grid
@@ -315,16 +315,16 @@ convert apparent to absolute magnitudes.
 ```sql
 SELECT
     z,
-    astro_luminosity_distance(z, 70.0)      AS d_l_mpc,
-    astro_comoving_distance(z, 70.0)        AS d_c_mpc,
+    astro_flrw_luminosity_distance(z, 70.0, 0.3, 0.0)      AS d_l_mpc,
+    astro_flrw_comoving_distance(z, 70.0, 0.3, 0.0)        AS d_c_mpc,
     -- Distance modulus wants distance in parsecs
-    astro_distance_modulus(astro_luminosity_distance(z, 70.0) * 1.0e6) AS mu
-FROM generate_series(0.01, 2.0, 0.01) AS t(z);
+    astro_distance_modulus(astro_flrw_luminosity_distance(z, 70.0, 0.3, 0.0) * 1.0e6) AS mu
+FROM (SELECT i / 100.0 AS z FROM range(1, 201) AS r(i)) AS t;
 ```
 
-At low z, `d_l ≈ d_c ≈ c·z/H0`. At high z, `d_l` grows faster than `d_c`
-because of the `(1+z)²` factor — this is the shape that falsified a
-matter-only universe in the late 1990s.
+At low z, `d_l ≈ d_c ≈ c·z/H0`. At high z, `d_l = (1+z)·d_c` in a flat
+universe. `astro_luminosity_distance` and `astro_comoving_distance` return
+only `c·z/H0` and are valid for z ≪ 1.
 
 ### Scale-up on a spectroscopic survey
 
@@ -334,8 +334,8 @@ WITH cosmo AS (
         object_id,
         z_spec,
         mag_r,
-        astro_luminosity_distance(z_spec, 70.0) AS d_l_mpc,
-        astro_distance_modulus(astro_luminosity_distance(z_spec, 70.0) * 1.0e6) AS mu
+        astro_flrw_luminosity_distance(z_spec, 70.0, 0.3, 0.0) AS d_l_mpc,
+        astro_distance_modulus(astro_flrw_luminosity_distance(z_spec, 70.0, 0.3, 0.0) * 1.0e6) AS mu
     FROM read_parquet('galaxies.parquet')
     WHERE z_spec BETWEEN 0.01 AND 1.5
 )
@@ -643,6 +643,57 @@ The `now() + INTERVAL 4 HOURS` lets you plan ahead — substitute any
 - Eastern longitudes are positive (`+10` for Hamburg, `-122` for Berkeley)
 - The sidereal time formula is the Meeus / IAU 1982 expression — accurate
   to a few seconds for any reasonable input date
+
+---
+
+## Recipe 9 — Curvature Test with the Distance Sum Rule
+
+**Goal**: estimate the spatial curvature Ω_k from three distances, without a
+model for dark energy. For lens `l` and source `s`, with dimensionless
+comoving distances `d = D_M·H0/c`:
+
+```
+d_ls = d_s·sqrt(1 + Ω_k·d_l²) − d_l·sqrt(1 + Ω_k·d_s²)
+```
+
+**Functions**: `astro_curvature_from_distances`, `astro_distance_sum_rule`
+
+The distances must come from independent data. If all three come from the
+FLRW functions, the rule holds identically and the test says nothing.
+
+### Six time-delay lenses
+
+`d_l` and `d_s` come from a fit to the Pantheon+SH0ES supernovae
+(polynomial of order 3 in ln(1+z), H0 = 73.48 km/s/Mpc). `D_dt` is the
+median of the published H0LiCOW posterior (B1608+656: of the published
+analytic fit). `d_ls` follows from `D_dt = (c/H0)·d_l·d_s/d_ls`.
+`scripts/curvature_real_data.py` computes all values.
+
+```sql
+WITH lens(name, d_l, d_s, d_dt_mpc) AS (VALUES
+    ('B1608+656',     0.5296, 0.9580, 5156),
+    ('RXJ1131-1231',  0.2723, 0.5459, 2096),
+    ('HE0435-1223',   0.4012, 1.0823, 2707),
+    ('SDSS1206+4332', 0.6064, 1.1183, 5769),
+    ('WFI2033-4723',  0.5483, 1.0703, 4785),
+    ('PG1115+080',    0.2858, 1.0934, 1470)
+)
+SELECT name,
+       astro_curvature_from_distances(d_l, d_s, 299792.458 / 73.48 * d_l * d_s / d_dt_mpc) AS omega_k
+FROM lens;
+```
+
+One lens does not constrain Ω_k: the values scatter widely and ignore all
+errors. A constraint needs the error distributions of all lenses and of the
+supernova fit together, as in `scripts/curvature_real_data.py`.
+
+`D_dt` scales with 1/H0. Ω_k from a time-delay distance alone therefore
+correlates with H0 and Ω_m. Lens mass models (mass-sheet degeneracy) add a
+systematic error that the published posteriors do not fully contain.
+
+Sources: Pantheon+SH0ES data release (Scolnic et al. 2022, Brout et al. 2022,
+Riess et al. 2022); H0LiCOW distance posteriors (Wong et al. 2020 and the
+single-lens papers listed in the H0LiCOW-public repository).
 
 ---
 

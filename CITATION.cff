@@ -9,20 +9,20 @@ authors:
 repository-code: "https://github.com/synapticore-io/astro-duck"
 url: "https://github.com/synapticore-io/astro-duck"
 license: MIT
-version: "1.4.2"
-date-released: "2026-05-18"
+version: "2.1.0"
 identifiers:
   - type: doi
     value: "10.5281/zenodo.19482715"
     description: "Concept DOI - resolves to the latest version"
 abstract: >-
-  astro-duck is a DuckDB extension that brings 62 functions (59 scalar
+  astro-duck is a DuckDB extension that brings 72 functions (69 scalar
   + 3 FITS table functions) to SQL: coordinate
   transforms (RA/Dec to Cartesian, ICRS to galactic frames), angular
   separation on the celestial sphere, photometric conversions
   (magnitude/flux, distance modulus, absolute magnitude), CCM89 +
   O'Donnell 1994 dust extinction with standard UBVRIJHK photometric
-  bands, cosmological distances (luminosity, comoving), celestial body
+  bands, FLRW cosmology (distances, distance sum rule, time-delay
+  distance), interferometer baselines, celestial body
   models (main-sequence stars, white dwarfs, neutron stars, black
   holes, brown dwarfs, rocky planets, gas giants, ice giants,
   asteroids), Keplerian orbital mechanics, 3D octree spatial indexing,

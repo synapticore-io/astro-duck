@@ -45,7 +45,7 @@ LOAD '/path/to/astro.duckdb_extension';
 - **🧊 3D Spatial Octree**: Sector-based spatial indexing for N-body data
 - **🔭 FITS File I/O**: Read FITS tables and images directly into DuckDB (`fits_hdus`, `fits_header`, `read_fits`)
 
-## 📊 Functions (62: 59 scalar + 3 table)
+## 📊 Functions (72: 69 scalar + 3 table)
 
 Every function is registered with parameter names, a description, an example
 and a category. They are all introspectable via `duckdb_functions()`:
@@ -135,12 +135,38 @@ Interstellar dust extinction using the Cardelli, Clayton & Mathis (1989) extinct
 
 *Category: `astro.cosmology`*
 
-Hubble-law approximations, valid for z ≪ 1. H0 in km/s/Mpc.
+H0 in km/s/Mpc, distances in Mpc. Ω_Λ follows from 1 − Ω_m − Ω_k − Ω_r.
+The `astro_flrw_*` functions accept `omega_r` as an optional last argument.
+Invalid input returns NULL.
+
+| Function | Description |
+|----------|-------------|
+| `astro_flrw_comoving_distance(z, h0, omega_m, omega_k)` | Line-of-sight comoving distance |
+| `astro_flrw_transverse_distance(z, h0, omega_m, omega_k)` | Transverse comoving distance |
+| `astro_flrw_luminosity_distance(z, h0, omega_m, omega_k)` | Luminosity distance |
+| `astro_flrw_angular_diameter_distance(z, h0, omega_m, omega_k)` | Angular diameter distance |
+| `astro_flrw_angular_diameter_distance_between(z1, z2, h0, omega_m, omega_k)` | Angular diameter distance between two redshifts |
+| `astro_flrw_hubble_parameter(z, h0, omega_m, omega_k)` | H(z) in km/s/Mpc |
+| `astro_distance_sum_rule(z_lens, z_source, h0, omega_m, omega_k)` | Dimensionless lens-source distance d_ls |
+| `astro_time_delay_distance(z_lens, z_source, h0, omega_m, omega_k)` | Time-delay distance D_dt |
+| `astro_curvature_from_distances(d_l, d_s, d_ls)` | Ω_k from three measured dimensionless distances |
+
+```sql
+SELECT astro_flrw_luminosity_distance(1.0, 70.0, 0.3, 0.0);  -- 6607.66 Mpc
+```
+
+Hubble-law approximations `c·z/H0`, valid only for z ≪ 1:
 
 | Function | Description | Example |
 |----------|-------------|---------|
-| `astro_luminosity_distance(z, h0)` | Luminosity distance (Mpc) | `SELECT astro_luminosity_distance(0.1, 70.0);` |
-| `astro_comoving_distance(z, h0)` | Comoving distance | `SELECT astro_comoving_distance(1.0, 70.0);` |
+| `astro_luminosity_distance(z, h0)` | Luminosity distance (Mpc) | `SELECT astro_luminosity_distance(0.01, 70.0);` |
+| `astro_comoving_distance(z, h0)` | Comoving distance (Mpc) | `SELECT astro_comoving_distance(0.01, 70.0);` |
+
+### Interferometry
+
+| Function | Description |
+|----------|-------------|
+| `astro_uvw(east_m, north_m, up_m, latitude_deg, hour_angle_hours, dec_deg)` | Baseline projection `STRUCT(u_m, v_m, w_m)` |
 
 ### Physical Constants
 
@@ -465,7 +491,7 @@ formats.
   author       = {Bethge, Björn},
   title        = {{astro: A DuckDB extension for astronomical calculations (astro-duck)}},
   year         = {2026},
-  version      = {1.4.2},
+  version      = {2.1.0},
   publisher    = {Zenodo},
   doi          = {10.5281/zenodo.19482715},
   url          = {https://doi.org/10.5281/zenodo.19482715}
