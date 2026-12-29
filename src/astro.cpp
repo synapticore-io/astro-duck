@@ -16,6 +16,7 @@
 #include "duckdb/main/extension/extension_loader.hpp"
 #include "duckdb/parser/parsed_data/create_scalar_function_info.hpp"
 #include "fits_types.hpp"
+#include "flrw.hpp"
 
 #include <cmath>
 #include <sstream>
@@ -1363,6 +1364,89 @@ static void AstroAltAzFromRadec(DataChunk &args, ExpressionState &state, Vector 
 }
 
 // ============================================================================
+// FLRW COSMOLOGY AND BASELINE PROJECTION
+// ============================================================================
+// Math lives in flrw.cpp. It returns NaN for invalid input; SQL gets NULL.
+
+using FlrwOneRedshift = double (*)(double, const astro_flrw::Cosmology &);
+using FlrwTwoRedshifts = double (*)(double, double, const astro_flrw::Cosmology &);
+
+static void SetOrNull(Vector &result, idx_t row, double value) {
+    if (std::isfinite(value)) {
+        FlatVector::GetDataMutable<double>(result)[row] = value;
+    } else {
+        FlatVector::SetNull(result, row, true);
+    }
+}
+
+// Arguments: redshift(s), h0, omega_m, omega_k, [omega_r]. PropagateNulls has flattened them.
+static astro_flrw::Cosmology ReadCosmology(DataChunk &args, idx_t first, idx_t row) {
+    auto value = [&](idx_t col) { return FlatVector::GetData<double>(args.data[col])[row]; };
+    const double omega_r = args.ColumnCount() > first + 3 ? value(first + 3) : 0.0;
+    return {value(first), value(first + 1), value(first + 2), omega_r};
+}
+
+template <FlrwOneRedshift FN>
+static void AstroFlrwOne(DataChunk &args, ExpressionState &state, Vector &result) {
+    auto z = FlatVector::GetData<double>(args.data[0]);
+    for (idx_t row = 0; row < args.size(); row++) {
+        SetOrNull(result, row, FN(z[row], ReadCosmology(args, 1, row)));
+    }
+}
+
+template <FlrwTwoRedshifts FN>
+static void AstroFlrwTwo(DataChunk &args, ExpressionState &state, Vector &result) {
+    auto z1 = FlatVector::GetData<double>(args.data[0]);
+    auto z2 = FlatVector::GetData<double>(args.data[1]);
+    for (idx_t row = 0; row < args.size(); row++) {
+        SetOrNull(result, row, FN(z1[row], z2[row], ReadCosmology(args, 2, row)));
+    }
+}
+
+static void AstroCurvatureFromDistances(DataChunk &args, ExpressionState &state, Vector &result) {
+    auto d_l = FlatVector::GetData<double>(args.data[0]);
+    auto d_s = FlatVector::GetData<double>(args.data[1]);
+    auto d_ls = FlatVector::GetData<double>(args.data[2]);
+    for (idx_t row = 0; row < args.size(); row++) {
+        SetOrNull(result, row, astro_flrw::CurvatureFromDistances(d_l[row], d_s[row], d_ls[row]));
+    }
+}
+
+static LogicalType GetAstroUvwType() {
+    child_list_t<LogicalType> children;
+    children.push_back(make_pair("u_m", LogicalType::DOUBLE));
+    children.push_back(make_pair("v_m", LogicalType::DOUBLE));
+    children.push_back(make_pair("w_m", LogicalType::DOUBLE));
+    return LogicalType::STRUCT(std::move(children));
+}
+
+// Baseline (east, north, up) to (u, v, w) towards a source at the given hour angle and declination.
+static void AstroUvw(DataChunk &args, ExpressionState &state, Vector &result) {
+    auto east = FlatVector::GetData<double>(args.data[0]);
+    auto north = FlatVector::GetData<double>(args.data[1]);
+    auto up = FlatVector::GetData<double>(args.data[2]);
+    auto lat = FlatVector::GetData<double>(args.data[3]);
+    auto hour_angle = FlatVector::GetData<double>(args.data[4]);
+    auto dec = FlatVector::GetData<double>(args.data[5]);
+    auto &children = StructVector::GetEntries(result);
+    auto u = FlatVector::GetDataMutable<double>(children[0]);
+    auto v = FlatVector::GetDataMutable<double>(children[1]);
+    auto w = FlatVector::GetDataMutable<double>(children[2]);
+    for (idx_t row = 0; row < args.size(); row++) {
+        const double phi = lat[row] * DEG_TO_RAD;
+        const double h = hour_angle[row] * 15.0 * DEG_TO_RAD;
+        const double delta = dec[row] * DEG_TO_RAD;
+        // Equatorial components: x towards the meridian on the equator, y east, z to the north pole.
+        const double x = std::cos(phi) * up[row] - std::sin(phi) * north[row];
+        const double y = east[row];
+        const double z = std::cos(phi) * north[row] + std::sin(phi) * up[row];
+        u[row] = std::sin(h) * x + std::cos(h) * y;
+        v[row] = -std::sin(delta) * std::cos(h) * x + std::sin(delta) * std::sin(h) * y + std::cos(delta) * z;
+        w[row] = std::cos(delta) * std::cos(h) * x - std::cos(delta) * std::sin(h) * y + std::sin(delta) * z;
+    }
+}
+
+// ============================================================================
 // EXTENSION REGISTRATION
 // ============================================================================
 // Note: DuckDB provides radians(), degrees(), pi() - no need to duplicate
@@ -1500,6 +1584,26 @@ static void RegisterAstroScalarSet(ExtensionLoader &loader, const string &name,
     CreateScalarFunctionInfo info(std::move(set));
     info.descriptions = std::move(descriptions);
     loader.RegisterFunction(std::move(info));
+}
+
+// Registers name(leading..., h0, omega_m, omega_k) and the overload with omega_r.
+static void RegisterFlrw(ExtensionLoader &loader, const string &name, vector<string> leading,
+                         scalar_function_t function, const char *description, const char *example,
+                         const char *example_radiation) {
+    vector<string> names = leading;
+    names.push_back("H0_km_s_Mpc");
+    names.push_back("omega_m");
+    names.push_back("omega_k");
+    vector<LogicalType> types(names.size(), LogicalType::DOUBLE);
+    vector<ScalarFunction> overloads;
+    overloads.push_back(ScalarFunction(types, LogicalType::DOUBLE, function));
+    vector<AstroVariant> variants;
+    variants.push_back({names, description, example, astro_cat::COSMOLOGY});
+    names.push_back("omega_r");
+    types.push_back(LogicalType::DOUBLE);
+    overloads.push_back(ScalarFunction(types, LogicalType::DOUBLE, function));
+    variants.push_back({names, description, example_radiation, astro_cat::COSMOLOGY});
+    RegisterAstroScalarSet(loader, name, std::move(overloads), std::move(variants));
 }
 
 static void LoadInternal(ExtensionLoader &loader) {
@@ -1783,6 +1887,44 @@ static void LoadInternal(ExtensionLoader &loader) {
          "Comoving distance in Mpc (Hubble-law approximation: D_C = c*z/(H0*(1+z))). Valid for z << 1. H0 in km/s/Mpc.",
          "SELECT astro_comoving_distance(0.1, 70.0);", astro_cat::COSMOLOGY});
 
+    RegisterFlrw(loader, "astro_flrw_comoving_distance", {"z"}, AstroFlrwOne<astro_flrw::ComovingDistance>,
+        "Line-of-sight comoving distance D_C in Mpc for an FLRW universe. NULL for invalid input.",
+        "SELECT astro_flrw_comoving_distance(1.0, 70.0, 0.3, 0.0);",
+        "SELECT astro_flrw_comoving_distance(1.0, 70.0, 0.3, 0.0, 0.00008);");
+    RegisterFlrw(loader, "astro_flrw_transverse_distance", {"z"}, AstroFlrwOne<astro_flrw::TransverseDistance>,
+        "Transverse comoving distance D_M in Mpc for an FLRW universe. NULL for invalid input.",
+        "SELECT astro_flrw_transverse_distance(1.0, 70.0, 0.3, 0.0);",
+        "SELECT astro_flrw_transverse_distance(1.0, 70.0, 0.3, 0.0, 0.00008);");
+    RegisterFlrw(loader, "astro_flrw_luminosity_distance", {"z"}, AstroFlrwOne<astro_flrw::LuminosityDistance>,
+        "Luminosity distance D_L = (1+z)*D_M in Mpc for an FLRW universe. NULL for invalid input.",
+        "SELECT astro_flrw_luminosity_distance(1.0, 70.0, 0.3, 0.0);",
+        "SELECT astro_flrw_luminosity_distance(1.0, 70.0, 0.3, 0.0, 0.00008);");
+    RegisterFlrw(loader, "astro_flrw_angular_diameter_distance", {"z"}, AstroFlrwOne<astro_flrw::AngularDiameterDistance>,
+        "Angular diameter distance D_A = D_M/(1+z) in Mpc for an FLRW universe. NULL for invalid input.",
+        "SELECT astro_flrw_angular_diameter_distance(1.0, 70.0, 0.3, 0.0);",
+        "SELECT astro_flrw_angular_diameter_distance(1.0, 70.0, 0.3, 0.0, 0.00008);");
+    RegisterFlrw(loader, "astro_flrw_hubble_parameter", {"z"}, AstroFlrwOne<astro_flrw::HubbleParameter>,
+        "Hubble parameter H(z) in km/s/Mpc for an FLRW universe. NULL for invalid input.",
+        "SELECT astro_flrw_hubble_parameter(1.0, 70.0, 0.3, 0.0);",
+        "SELECT astro_flrw_hubble_parameter(1.0, 70.0, 0.3, 0.0, 0.00008);");
+    RegisterFlrw(loader, "astro_flrw_angular_diameter_distance_between", {"z1", "z2"}, AstroFlrwTwo<astro_flrw::AngularDiameterDistanceBetween>,
+        "Angular diameter distance between two redshifts z1 < z2 in Mpc. NULL for invalid input.",
+        "SELECT astro_flrw_angular_diameter_distance_between(0.5, 2.0, 70.0, 0.3, 0.0);",
+        "SELECT astro_flrw_angular_diameter_distance_between(0.5, 2.0, 70.0, 0.3, 0.0, 0.00008);");
+    RegisterFlrw(loader, "astro_distance_sum_rule", {"z_lens", "z_source"}, AstroFlrwTwo<astro_flrw::DistanceSumRule>,
+        "Dimensionless comoving lens-source distance d_ls (units of c/H0) predicted by FLRW geometry. NULL for invalid input.",
+        "SELECT astro_distance_sum_rule(0.5, 2.0, 70.0, 0.3, 0.0);",
+        "SELECT astro_distance_sum_rule(0.5, 2.0, 70.0, 0.3, 0.0, 0.00008);");
+    RegisterFlrw(loader, "astro_time_delay_distance", {"z_lens", "z_source"}, AstroFlrwTwo<astro_flrw::TimeDelayDistance>,
+        "Time-delay distance D_dt = (1+z_l)*D_A(z_l)*D_A(z_s)/D_A(z_l,z_s) in Mpc. NULL for invalid input.",
+        "SELECT astro_time_delay_distance(0.5, 2.0, 70.0, 0.3, 0.0);",
+        "SELECT astro_time_delay_distance(0.5, 2.0, 70.0, 0.3, 0.0, 0.00008);");
+    RegisterAstroScalar(loader, "astro_curvature_from_distances",
+        ScalarFunction({LogicalType::DOUBLE, LogicalType::DOUBLE, LogicalType::DOUBLE}, LogicalType::DOUBLE, AstroCurvatureFromDistances),
+        {{"d_l", "d_s", "d_ls"},
+         "Omega_k from measured dimensionless comoving distances (d = D_M*H0/c) to lens, source and between them. Independent of the expansion history. NULL for distances <= 0.",
+         "SELECT astro_curvature_from_distances(0.4, 1.0, 0.6);", astro_cat::COSMOLOGY});
+
     // ------------------------------------------------------------------
     // Dust extinction (CCM89 + O'Donnell 1994)
     // Each function has two overloads: default R_V=3.1 (Milky Way diffuse ISM) and explicit R_V.
@@ -1883,6 +2025,12 @@ static void LoadInternal(ExtensionLoader &loader) {
          "Altitude/azimuth STRUCT from RA/Dec, LMST and observer latitude (all degrees, LMST in hours). Azimuth measured from North through East (0=N, 90=E, 180=S, 270=W).",
          "SELECT astro_altaz_from_radec(45.0, 30.0, 10.0, 48.0);", astro_cat::SIDEREAL});
 
+    RegisterAstroScalar(loader, "astro_uvw",
+        ScalarFunction(vector<LogicalType>(6, LogicalType::DOUBLE), GetAstroUvwType(), AstroUvw),
+        {{"east_m", "north_m", "up_m", "latitude_deg", "hour_angle_hours", "dec_deg"},
+         "Interferometer baseline (east, north, up in metres) projected to a STRUCT(u_m, v_m, w_m) towards a source. u points east, v north on the sky, w at the source. Divide by the wavelength for cycles.",
+         "SELECT astro_uvw(1000.0, 0.0, 0.0, 52.37, -2.0, 59.6);", astro_cat::COORDS});
+
     RegisterFitsFunctions(loader);
 }
 
@@ -1898,7 +2046,7 @@ std::string AstroExtension::Version() const {
 #ifdef EXT_VERSION_ASTRO
     return EXT_VERSION_ASTRO;
 #else
-    return "2.0.0";
+    return "2.1.0";
 #endif
 }
 

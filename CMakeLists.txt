@@ -106,7 +106,7 @@ foreach(cfitsio_src ${CFITSIO_SOURCES})
     endif()
 endforeach()
 
-set(EXTENSION_SOURCES src/astro.cpp src/fits_read.cpp ${CFITSIO_SOURCES})
+set(EXTENSION_SOURCES src/astro.cpp src/fits_read.cpp src/flrw.cpp ${CFITSIO_SOURCES})
 
 build_static_extension(${TARGET_NAME} ${EXTENSION_SOURCES})
 build_loadable_extension(${TARGET_NAME} " " ${EXTENSION_SOURCES})

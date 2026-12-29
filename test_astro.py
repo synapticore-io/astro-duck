@@ -258,6 +258,19 @@ def main():
     else:
         print(f"\n  [SKIP] FITS tests: {fits_file} not found (run: python {fits_gen})")
 
+    p, f = test_group("FLRW cosmology and baselines", [
+        ("comoving distance", "SELECT astro_flrw_comoving_distance(1.0, 70.0, 0.3, 0.0);"),
+        ("transverse distance, curved", "SELECT astro_flrw_transverse_distance(1.0, 70.0, 0.3, -0.1);"),
+        ("angular diameter distance between", "SELECT astro_flrw_angular_diameter_distance_between(0.5, 2.0, 70.0, 0.3, 0.0);"),
+        ("Hubble parameter with radiation", "SELECT astro_flrw_hubble_parameter(1.0, 70.0, 0.3, 0.0, 0.00008);"),
+        ("sum rule", "SELECT astro_distance_sum_rule(0.5, 2.0, 70.0, 0.3, 0.1);"),
+        ("time-delay distance", "SELECT astro_time_delay_distance(0.5, 2.0, 70.0, 0.3, 0.0);"),
+        ("curvature from distances", "SELECT astro_curvature_from_distances(0.4, 1.0, 0.6);"),
+        ("uvw projection", "SELECT astro_uvw(1000.0, 0.0, 0.0, 52.37, -2.0, 59.6);"),
+    ])
+    total_passed += p
+    total_failed += f
+
     # Summary
     print("\n" + "="*50)
     print(" TEST SUMMARY")
